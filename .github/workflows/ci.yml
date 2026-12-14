@@ -1,0 +1,45 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  c99-avx2-parity:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build & run C99/AVX2 parity tests with ASAN+UBSAN
+        run: |
+          cc -O2 -Wall -Wextra -mavx2 -mfma -fsanitize=address,undefined tests/test_jepa_parity.c -lm -o test_jepa_parity
+          ./test_jepa_parity
+
+  python-parity:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install PyTorch CPU
+        run: pip install --no-cache-dir torch --index-url https://download.pytorch.org/whl/cpu
+      - name: Run Python parity & SIGReg checks
+        run: |
+          python -c '
+          import torch
+          from xeno_jepa import XenoJepaPredictor, pack_bf16_xeno, unpack_bf16_xeno, sigreg_loss
+          w = torch.randn(32, 64)
+          p = pack_bf16_xeno(w)
+          rt = unpack_bf16_xeno(p)
+          assert torch.equal(w.to(torch.bfloat16).view(torch.uint16), rt.view(torch.uint16))
+          pred = XenoJepaPredictor(64, 32, 64).eval()
+          pred.pack_weights()
+          x = torch.randn(4, 64)
+          y = pred(x)
+          assert y.shape == (4, 64)
+          l = sigreg_loss(torch.randn(128, 16))
+          assert torch.isfinite(l)
+          print("PASS: Python xeno_jepa parity")
+          '
