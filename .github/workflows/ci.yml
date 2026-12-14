@@ -1,9 +1,56 @@
 name: CI
-on: [push]
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
 jobs:
-  build:
+  c99-avx2-parity:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: check
-        run: gcc -O3 -c core/xeno_jepa.h
+      - name: Build & run C99/AVX2 parity + XPv4 world tests with ASAN+UBSAN
+        run: |
+          cc -O2 -Wall -Wextra -mavx2 -mfma -fsanitize=address,undefined tests/test_jepa_parity.c -lm -o test_jepa_parity
+          ./test_jepa_parity
+          cc -O2 -Wall -Wextra -mavx2 -mfma -fsanitize=address,undefined tests/test_xpv4_world.c -lm -o test_xpv4_world
+          ./test_xpv4_world
+
+  python-parity:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install NumPy & PyTorch CPU
+        run: pip install --no-cache-dir numpy torch --index-url https://download.pytorch.org/whl/cpu
+      - name: Run Python parity, SIGReg & XenoWorldMemory rollout checks
+        run: |
+          python -c '
+          import numpy as np, torch
+          from xeno_jepa import XenoJepaPredictor, pack_bf16_xeno, unpack_bf16_xeno, sigreg_loss
+          from xeno_jepa.world_model import XenoWorldMemory
+          w = torch.randn(32, 64)
+          p = pack_bf16_xeno(w)
+          rt = unpack_bf16_xeno(p)
+          assert torch.equal(w.to(torch.bfloat16).view(torch.uint16), rt.view(torch.uint16))
+          pred = XenoJepaPredictor(64, 32, 64).eval()
+          pred.pack_weights()
+          x = torch.randn(4, 64)
+          y = pred(x)
+          assert y.shape == (4, 64)
+          l = sigreg_loss(torch.randn(128, 16))
+          assert torch.isfinite(l)
+          rng = np.random.default_rng(42)
+          keys = rng.standard_normal((1024, 128), dtype=np.float32)
+          next_s = rng.standard_normal((1024, 128), dtype=np.float32)
+          vals = rng.standard_normal(1024, dtype=np.float32)
+          mem = XenoWorldMemory(keys, next_s, vals)
+          assert mem.check_recall_parity(keys[:8]) == 1.0
+          traj, ev, st = mem.rollout(keys[0], horizon=4, beta=8.0)
+          assert traj.shape == (5, 128) and len(ev) == 4
+          print("PASS: Python xeno_jepa + XenoWorldMemory parity")
+          '
