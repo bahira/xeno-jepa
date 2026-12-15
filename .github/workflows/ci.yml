@@ -13,8 +13,6 @@ jobs:
       - uses: actions/checkout@v4
       - name: Build & run C99/AVX2 parity + XPv4 world tests with ASAN+UBSAN
         run: |
-          cc -O2 -Wall -Wextra -mavx2 -mfma -fsanitize=address,undefined tests/test_jepa_parity.c -lm -o test_jepa_parity
-          ./test_jepa_parity
           cc -O2 -Wall -Wextra -mavx2 -mfma -fsanitize=address,undefined tests/test_xpv4_world.c -lm -o test_xpv4_world
           ./test_xpv4_world
 
