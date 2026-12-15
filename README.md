@@ -5,7 +5,7 @@ Experimental XENO components for JEPA-style predictors and world-memory research
 ## Architecture
 
 - **`core/xeno_jepa.h` + `core/xeno_jepa.c`**: native BF16-input / FP32-weight linear projection and two-layer inference forward with bias and GELU, AVX2 and scalar fallback. It is inference only: no training, gradients or native SIGReg.
-- **`xeno_jepa/__init__.py`**: PyTorch `nn.Module` (`XenoJepaPredictor`) with a packed-BF16 inference path and `sigreg_loss`. The packed path dispatches to the native C primitive when a compiler is available, and falls back to pure torch otherwise.
+- **`xeno_jepa/__init__.py`**: PyTorch `nn.Module` (`XenoJepaPredictor`) with a packed-BF16 inference path, the differentiable `sigreg_loss` and the inference-only native `sigreg_loss_native`. The packed path dispatches to the native C forward when a compiler is available, and falls back to pure torch otherwise.
 - **`xeno_jepa/_native.py`**: shared on-demand build of the native libraries (JEPA projection, XPv4 world engine), cached by content hash of sources, flags and compiler. Works on Windows (MinGW gcc, `.dll`) and POSIX (`cc`, `.so`).
 
 ## Implementation status
@@ -21,7 +21,14 @@ The native projection and two-layer forward are checked against an independent s
 1. **Python BF16 roundtrip**: `pack_bf16_xeno` and `unpack_bf16_xeno` preserve BF16 bit patterns; the top-15 exponent LUT is sorted ascending, matching the canonical C codec.
 2. **Python predictor**: the implemented `nn.Module` uses PyTorch linear layers and a packed-weight inference path that dispatches to the native C projection when available.
 3. **Native XPv4 world memory**: tested separately by the C99/AVX2 world-engine suite; the Python wrapper uses the same native build when a compiler is present.
-4. **Native C inference**: a two-layer BF16-input / FP32-weight forward path with GELU is available and oracle-tested. Native SIGReg, training/gradients, and Python-to-C gradients are not implemented.
+4. **Native C inference**: a two-layer BF16-input / FP32-weight forward path with GELU and a native SIGReg loss are available and oracle-tested. The native SIGReg is inference-only: training keeps the differentiable torch `sigreg_loss` (no Python-to-C gradients).
+
+## Install
+
+```bash
+pip install -e .            # from a checkout; needs numpy and torch
+pip install -e .[test]      # plus pytest
+```
 
 ## Quick Integration (CleanJepa / `eb_jepa`)
 

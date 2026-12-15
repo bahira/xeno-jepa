@@ -125,4 +125,7 @@ def load_jepa_projection() -> ctypes.CDLL | None:
         ctypes.c_int, ctypes.c_int, ctypes.c_int,
     ]
     fwd.restype = None
+    sig = lib.xeno_jepa_sigreg_bf16
+    sig.argtypes = [ctypes.POINTER(ctypes.c_uint16), ctypes.c_int, ctypes.c_int]
+    sig.restype = ctypes.c_float
     return lib

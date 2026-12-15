@@ -118,7 +118,11 @@ class XenoJepaPredictor(nn.Module):
 
 
 def sigreg_loss(z: torch.Tensor) -> torch.Tensor:
-    '''Deterministic SIGReg covariance isotropy loss: ||Cov(Z) - I||_F^2 / D.'''
+    '''Deterministic SIGReg covariance isotropy loss: ||Cov(Z) - I||_F^2 / D.
+
+    Differentiable (torch). For the inference-only native version, see
+    ``sigreg_loss_native``.
+    '''
     n, d = z.shape
     z_centered = z - z.mean(dim=0, keepdim=True)
     cov = (z_centered.T @ z_centered) / float(n)
@@ -126,4 +130,29 @@ def sigreg_loss(z: torch.Tensor) -> torch.Tensor:
     return torch.sum((cov - eye) ** 2) / float(d)
 
 
-__all__ = ['XenoJepaPredictor', 'pack_bf16_xeno', 'unpack_bf16_xeno', 'sigreg_loss']
+_sigreg_native = None
+
+
+def sigreg_loss_native(z: torch.Tensor) -> torch.Tensor:
+    '''Native C SIGReg loss (BF16 rows, double accumulation).
+
+    Inference only: the result carries no gradient. Use ``sigreg_loss`` for
+    training. Falls back to ``sigreg_loss`` when no compiler is available.
+    '''
+    global _sigreg_native
+    if _sigreg_native is None:
+        _sigreg_native = load_jepa_projection()
+        if _sigreg_native is None:
+            return sigreg_loss(z)
+    if z.dim() != 2 or z.device.type != 'cpu':
+        return sigreg_loss(z)
+    import ctypes
+
+    rows = z.detach().to(torch.bfloat16).contiguous().view(torch.uint16).numpy()
+    value = _sigreg_native.xeno_jepa_sigreg_bf16(
+        rows.ctypes.data_as(ctypes.POINTER(ctypes.c_uint16)), int(rows.shape[0]), int(rows.shape[1])
+    )
+    return torch.tensor(value, dtype=z.dtype, device=z.device)
+
+
+__all__ = ['XenoJepaPredictor', 'pack_bf16_xeno', 'unpack_bf16_xeno', 'sigreg_loss', 'sigreg_loss_native']

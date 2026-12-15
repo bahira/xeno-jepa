@@ -16,7 +16,7 @@ import torch.nn.functional as F
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from xeno_jepa import XenoJepaPredictor, pack_bf16_xeno, sigreg_loss, unpack_bf16_xeno
+from xeno_jepa import XenoJepaPredictor, pack_bf16_xeno, sigreg_loss, sigreg_loss_native, unpack_bf16_xeno
 from xeno_jepa._native import load_jepa_projection
 from xeno_jepa.world_model import XenoWorldMemory
 
@@ -91,6 +91,30 @@ def test_predictor_native_forward() -> None:
 def test_sigreg_finite() -> None:
     loss = sigreg_loss(torch.randn(128, 16))
     assert torch.isfinite(loss)
+
+
+def test_sigreg_native_parity() -> None:
+    torch.manual_seed(3)
+    z = torch.randn(256, 16)
+    ref = sigreg_loss(z.to(torch.bfloat16).float())
+    got = sigreg_loss_native(z)
+    assert torch.isfinite(got)
+    assert abs(got.item() - ref.item()) <= 1e-3 * (1 + abs(ref.item())), f'native SIGReg {got:.6g} vs torch {ref:.6g}'
+    if load_jepa_projection() is not None:
+        assert not got.requires_grad, 'native SIGReg must be inference-only'
+
+
+def test_training_mode_gradients() -> None:
+    pred = XenoJepaPredictor(16, 8, 16)
+    x = torch.randn(4, 16)
+    loss = sigreg_loss(pred(x))
+    loss.backward()
+    grads = [p.grad for p in pred.parameters()]
+    assert all(g is not None for g in grads), 'training mode must keep every gradient'
+    pred.eval().pack_weights()
+    with torch.no_grad():
+        y = pred(x)
+    assert y.shape == (4, 16)
 
 
 def test_world_memory_rollout() -> None:

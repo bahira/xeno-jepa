@@ -18,4 +18,8 @@ void xeno_jepa_forward_bf16_avx2(const float* w1, const float* b1,
                                   const float* w2, const float* b2,
                                   const uint16_t* x, float* y,
                                   int d_in, int d_hid, int d_out);
+
+/* SIGReg isotropy loss ||Cov(Z) - I||_F^2 / d over BF16 rows Z[n,d].
+ * Inference only: it returns a value, not a differentiable graph. */
+float xeno_jepa_sigreg_bf16(const uint16_t* z, int n, int d);
 #endif

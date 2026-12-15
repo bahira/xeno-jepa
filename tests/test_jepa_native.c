@@ -26,6 +26,26 @@ int main(void){
  for(int i=0;i<O;++i){float s=b2[i];for(int j=0;j<H;++j)s+=w2[(size_t)i*H+j]*hidden[j];out[i]=s;}
  xeno_jepa_forward_bf16_avx2(w1,b1,w2,b2,x,got,N,H,O);
  for(int i=0;i<O;++i)if(fabsf(got[i]-out[i])>3e-5f*(1+fabsf(out[i]))){fprintf(stderr,"forward mismatch row %d got %.9g ref %.9g\n",i,got[i],out[i]);return 1;}
- puts("PASS: native projection and two-layer JEPA forward vs scalar oracle");
+
+ /* SIGReg oracle: same loss, independent formulation (raw moments minus
+  * mean products, double precision, column-major accumulation). */
+ {
+  const int NR=97, DR=8;
+  uint16_t *z=malloc((size_t)NR*DR*sizeof(uint16_t));
+  if(!z)return 2;
+  for(int i=0;i<NR*DR;++i){uint32_t bits;float f=randf()*2.0f;__builtin_memcpy(&bits,&f,4);bits+=0x7FFFu+((bits>>16)&1u);z[i]=(uint16_t)(bits>>16);}
+  double mu[8]={0},raw[8][8]={{0}};
+  for(int i=0;i<NR;++i)for(int j=0;j<DR;++j)mu[j]+=(double)bf16_to_f32(z[i*DR+j]);
+  for(int j=0;j<DR;++j)mu[j]/=(double)NR;
+  for(int i=0;i<NR;++i)for(int a=0;a<DR;++a)for(int b=0;b<DR;++b)raw[a][b]+=(double)bf16_to_f32(z[i*DR+a])*(double)bf16_to_f32(z[i*DR+b]);
+  double ref=0;
+  for(int a=0;a<DR;++a)for(int b=0;b<DR;++b){double c=raw[a][b]/(double)NR-mu[a]*mu[b];double delta=c-(a==b?1.0:0.0);ref+=delta*delta;}
+  ref/=(double)DR;
+  float got_sig=xeno_jepa_sigreg_bf16(z,NR,DR);
+  if(fabs((double)got_sig-ref)>1e-3*(1.0+fabs(ref))){fprintf(stderr,"sigreg mismatch got %.9g ref %.9g\n",got_sig,ref);return 1;}
+  xeno_jepa_sigreg_bf16(NULL,NR,DR);
+  free(z);
+ }
+ puts("PASS: native projection, two-layer JEPA forward and SIGReg vs scalar oracle");
  free(w);free(x);free(got);free(w1);free(b1);free(w2);free(b2);free(out);free(hidden);return 0;
 }

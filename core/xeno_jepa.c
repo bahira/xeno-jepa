@@ -77,3 +77,36 @@ void xeno_jepa_forward_bf16_avx2(const float *w1, const float *b1,
     }
     free(h);
 }
+
+/* SIGReg isotropy loss ||Cov(Z) - I||_F^2 / d, Z [n,d] given as BF16 rows.
+ * Double accumulation; this is inference-only (no gradient). */
+float xeno_jepa_sigreg_bf16(const uint16_t *z, int n, int d) {
+    if (!z || n <= 0 || d <= 0) return 0.0f;
+    double *mean = (double *)calloc((size_t)d, sizeof(double));
+    double *cov = (double *)calloc((size_t)d * (size_t)d, sizeof(double));
+    if (!mean || !cov) { free(mean); free(cov); return 0.0f; }
+    for (int i = 0; i < n; ++i) {
+        const uint16_t *row = z + (size_t)i * (size_t)d;
+        for (int j = 0; j < d; ++j) mean[j] += (double)bf16_to_f32(row[j]);
+    }
+    for (int j = 0; j < d; ++j) mean[j] /= (double)n;
+    for (int i = 0; i < n; ++i) {
+        const uint16_t *row = z + (size_t)i * (size_t)d;
+        for (int a = 0; a < d; ++a) {
+            const double za = (double)bf16_to_f32(row[a]) - mean[a];
+            for (int b = a; b < d; ++b)
+                cov[(size_t)a * d + b] += za * ((double)bf16_to_f32(row[b]) - mean[b]);
+        }
+    }
+    double total = 0.0;
+    for (int a = 0; a < d; ++a) {
+        for (int b = a; b < d; ++b) {
+            double c = cov[(size_t)a * d + b] / (double)n;
+            double delta = c - (a == b ? 1.0 : 0.0);
+            total += (a == b) ? delta * delta : 2.0 * delta * delta;
+        }
+    }
+    free(mean);
+    free(cov);
+    return (float)(total / (double)d);
+}

@@ -42,6 +42,8 @@ jobs:
           python-version: '3.12'
       - name: Install NumPy & PyTorch CPU
         run: pip install --no-cache-dir numpy torch --index-url https://download.pytorch.org/whl/cpu
+      - name: Install the package
+        run: pip install --no-deps -e .
       - name: Run Python parity, SIGReg & XenoWorldMemory rollout checks
         run: |
           python -c '
