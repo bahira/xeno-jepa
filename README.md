@@ -10,7 +10,7 @@ Experimental XENO components for JEPA-style predictors and world-memory research
 ## Implementation status
 
 - **Python predictor:** implemented in `xeno_jepa/__init__.py` and exercised by the Python CI job.
-- **Native C projection primitive:** implemented in `core/xeno_jepa.c`. It computes one row-major FP32 linear projection from a BF16 input vector, with an AVX2 path and scalar fallback. It is not a full two-layer JEPA model, does not implement training, and is not yet wired into the Python module.
+- **Native C projection primitive:** implemented in `core/xeno_jepa.c`. It provides a BF16-input / FP32-weight linear projection and a two-layer inference forward path with bias and GELU, with AVX2 and scalar implementations. It does not implement training, native SIGReg, or Python-to-C dispatch.
 - **Native XPv4 world-memory engine:** implemented in `core/xeno_xpv4_world.h` and covered by the native world-engine CI job.
 
 The native projection is checked against an independent scalar oracle in `tests/test_jepa_native.c`, in scalar and AVX2 builds, and under ASan/UBSan. No end-to-end JEPA performance claim is made.
@@ -20,7 +20,7 @@ The native projection is checked against an independent scalar oracle in `tests/
 1. **Python BF16 roundtrip**: `pack_bf16_xeno` and `unpack_bf16_xeno` are intended to preserve BF16 bit patterns; exercise them with the Python tests.
 2. **Python predictor**: the implemented `nn.Module` uses PyTorch linear layers and an optional packed-weight inference path. It does not dispatch to native C today.
 3. **Native XPv4 world memory**: tested separately by the C99/AVX2 world-engine suite.
-4. **Native C projection**: one BF16-to-FP32 linear projection is available and oracle-tested. Native SIGReg, full JEPA forward/training, and Python-to-C dispatch are not implemented.
+4. **Native C inference**: a two-layer BF16-input / FP32-weight forward path with GELU is available and oracle-tested. Native SIGReg, training/gradients, and Python-to-C dispatch are not implemented.
 
 ## Quick Integration (CleanJepa / `eb_jepa`)
 
@@ -40,4 +40,4 @@ Open [`notebooks/xeno_jepa_t4.ipynb`](notebooks/xeno_jepa_t4.ipynb) in Google Co
 
 ## Build & Test
 
-Run the repository CI locally with the same commands used by the GitHub Actions workflow. The native projection test can be built with `cc -std=c99 -O2 -Wall -Wextra -Werror core/xeno_jepa.c tests/test_jepa_native.c -lm -o test_jepa && ./test_jepa`; add `-mavx2` to exercise the vectorized path. The full JEPA network, native SIGReg, and Python-to-C dispatch remain future work.
+Run the repository CI locally with the same commands used by the GitHub Actions workflow. The native projection test can be built with `cc -std=c99 -O2 -Wall -Wextra -Werror core/xeno_jepa.c tests/test_jepa_native.c -lm -o test_jepa && ./test_jepa`; add `-mavx2` to exercise the vectorized path. The native two-layer inference path is covered by the same oracle test. Native SIGReg, training/gradients, and Python-to-C dispatch remain future work.
