@@ -36,7 +36,7 @@ loss = sigreg_loss(z_tgt)
 
 ## Google Colab T4
 
-Open [`notebooks/xeno_jepa_t4.ipynb`](notebooks/xeno_jepa_t4.ipynb) in Google Colab and select a T4 GPU. It runs synthetic BF16 roundtrip, Python predictor smoke checks, SIGReg finiteness, and scalar/AVX2 native projection parity. It does not claim trained-model quality or a CUDA-native JEPA kernel.
+Open [`notebooks/xeno_jepa_t4.ipynb`](notebooks/xeno_jepa_t4.ipynb) in Google Colab and select a T4 GPU. It runs synthetic BF16 roundtrip, Python predictor smoke checks, SIGReg finiteness, and scalar/AVX2 native projection and two-layer forward parity. It does not claim trained-model quality or a CUDA-native JEPA kernel.
 
 ## Build & Test
 
