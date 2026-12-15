@@ -1,12 +1,13 @@
 # Top 10 must-haves - état au 2026-12-15
 
-Branche : `feat/top10-must-haves`. Tout ce qui est coché a été exécuté et vérifié en local sous
+Branche : `feat/top10-must-haves`, rebasée sur `origin/main` (`7146f1e`, qui contient le forward
+natif à deux couches). Tout ce qui est coché a été exécuté et vérifié en local sous
 Windows (MinGW gcc 13, Python 3.10, torch 2.9.1 CPU), sauf mention contraire.
 
 | # | Item | État | Preuve |
 |---|------|------|--------|
 | 1 | Loader natif partagé (`_native.py`) : build à la demande, cache par hash, `.dll`/`.so` | fait | `tests/test_native_dispatch.py` passe |
-| 2 | Dispatch natif branché dans `XenoJepaPredictor.forward` (chemin packed) | fait | test `test_predictor_native_forward` |
+| 2 | Dispatch natif branché dans `XenoJepaPredictor.forward` (chemin packed) via `xeno_jepa_forward_bf16_avx2` (2 couches, biais, GELU) | fait | test `test_predictor_native_forward` |
 | 3 | `world_model.py` utilise le loader partagé, fonctionne sous Windows, cache invalidé | fait | `native XPv4 active: True` sous Windows |
 | 4 | LUT BF16 top-15 triée croissante (compat codec C canonique) | fait | `test_codec_roundtrip_and_sorted_lut` |
 | 5 | Test de parité Python ↔ C de la projection native | fait | test `test_native_projection_matches_oracle` |

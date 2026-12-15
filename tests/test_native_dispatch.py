@@ -80,7 +80,9 @@ def test_predictor_native_forward() -> None:
     w1 = unpack_bf16_xeno(pred._packed_cache['w1']).double()
     w2 = unpack_bf16_xeno(pred._packed_cache['w2']).double()
     xb = x.to(torch.bfloat16).double()
-    h = F.gelu(xb @ w1.T + pred.fc1.bias.double())
+    pre = xb @ w1.T + pred.fc1.bias.double()
+    # tanh approximation, same as the native GELU
+    h = 0.5 * pre * (1 + torch.tanh(0.7978845608028654 * (pre + 0.044715 * pre ** 3)))
     ref = h @ w2.T + pred.fc2.bias.double()
     max_err = (y.double() - ref).abs().max().item()
     assert max_err < 5e-3, f'native forward drifted from BF16 reference: {max_err:.3g}'

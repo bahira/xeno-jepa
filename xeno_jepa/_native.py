@@ -114,13 +114,15 @@ def load_jepa_projection() -> ctypes.CDLL | None:
         warn_once('xeno_jepa: no working C compiler, native projection disabled')
         return None
     lib = ctypes.CDLL(str(lib_path))
+    f32 = ctypes.POINTER(ctypes.c_float)
     fn = lib.xeno_jepa_predict_bf16_avx2
-    fn.argtypes = [
-        ctypes.POINTER(ctypes.c_float),
-        ctypes.POINTER(ctypes.c_uint16),
-        ctypes.POINTER(ctypes.c_float),
-        ctypes.c_int,
-        ctypes.c_int,
-    ]
+    fn.argtypes = [f32, ctypes.POINTER(ctypes.c_uint16), f32, ctypes.c_int, ctypes.c_int]
     fn.restype = None
+    fwd = lib.xeno_jepa_forward_bf16_avx2
+    fwd.argtypes = [
+        f32, f32, f32, f32,
+        ctypes.POINTER(ctypes.c_uint16), f32,
+        ctypes.c_int, ctypes.c_int, ctypes.c_int,
+    ]
+    fwd.restype = None
     return lib

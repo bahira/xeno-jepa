@@ -73,42 +73,48 @@ class XenoJepaPredictor(nn.Module):
         }
         return self._packed_cache
 
-    def _linear_native(self, x: torch.Tensor, packed: dict, bias: torch.nn.Parameter | None) -> torch.Tensor:
-        '''One native BF16 x FP32 projection. Falls back to torch if shapes differ.'''
-        import ctypes
-
-        import numpy as np
-
-        weight = unpack_bf16_xeno(packed).to(torch.float32).contiguous()
-        w = weight.numpy()
-        m, n = w.shape
-        if x.dim() != 2 or x.shape[1] != n:
-            return F.linear(x, weight, bias)
-        # The native primitive consumes BF16 activations; this is the documented
-        # numerical difference with the pure-torch path.
-        x_u16 = x.detach().to(torch.bfloat16).contiguous().view(torch.uint16).numpy()
-        out = np.empty((x_u16.shape[0], m), dtype=np.float32)
-        w_ptr = w.ctypes.data_as(ctypes.POINTER(ctypes.c_float))
-        fn = self._native.xeno_jepa_predict_bf16_avx2
-        for i in range(x_u16.shape[0]):
-            x_ptr = x_u16[i].ctypes.data_as(ctypes.POINTER(ctypes.c_uint16))
-            o_ptr = out[i].ctypes.data_as(ctypes.POINTER(ctypes.c_float))
-            fn(w_ptr, x_ptr, o_ptr, m, n)
-            if bias is not None:
-                out[i] += bias.detach().cpu().numpy()
-        y = torch.from_numpy(out).to(device=x.device, dtype=x.dtype)
-        return y
+    def _native_available(self, x: torch.Tensor) -> bool:
+        if self._native is None or x.dim() != 2 or x.device.type != 'cpu':
+            return False
+        return x.shape[1] == self.d_in
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
+        if not self.training and self._packed_cache is not None and self._native_available(x):
+            return self._forward_native(x, self.fc1.bias, self.fc2.bias)
         if not self.training and self._packed_cache is not None:
-            if self._native is not None:
-                h = F.gelu(self._linear_native(x, self._packed_cache['w1'], self.fc1.bias))
-                return self._linear_native(h, self._packed_cache['w2'], self.fc2.bias)
             w1 = unpack_bf16_xeno(self._packed_cache['w1']).to(device=x.device, dtype=x.dtype)
             w2 = unpack_bf16_xeno(self._packed_cache['w2']).to(device=x.device, dtype=x.dtype)
             h = F.gelu(F.linear(x, w1, self.fc1.bias))
             return F.linear(h, w2, self.fc2.bias)
         return self.fc2(F.gelu(self.fc1(x)))
+
+    def _forward_native(self, x: torch.Tensor, b1: torch.Tensor | None, b2: torch.Tensor | None) -> torch.Tensor:
+        '''Two-layer native forward (BF16 activations, GELU tanh approximation).'''
+        import ctypes
+
+        import numpy as np
+
+        w1 = unpack_bf16_xeno(self._packed_cache['w1']).to(torch.float32).contiguous().numpy()
+        w2 = unpack_bf16_xeno(self._packed_cache['w2']).to(torch.float32).contiguous().numpy()
+        d_in, d_hid, d_out = self.d_in, self.d_hid, self.d_out
+        # The native path consumes BF16 activations: the documented numerical
+        # difference with the pure-torch path.
+        x_u16 = x.detach().to(torch.bfloat16).contiguous().view(torch.uint16).numpy()
+        out = np.empty((x_u16.shape[0], d_out), dtype=np.float32)
+        zero = np.zeros(1, dtype=np.float32)
+        b1_np = b1.detach().cpu().numpy().astype(np.float32) if b1 is not None else zero
+        b2_np = b2.detach().cpu().numpy().astype(np.float32) if b2 is not None else zero
+        fn = self._native.xeno_jepa_forward_bf16_avx2
+        f32 = ctypes.POINTER(ctypes.c_float)
+        for i in range(x_u16.shape[0]):
+            fn(
+                w1.ctypes.data_as(f32), b1_np.ctypes.data_as(f32),
+                w2.ctypes.data_as(f32), b2_np.ctypes.data_as(f32),
+                x_u16[i].ctypes.data_as(ctypes.POINTER(ctypes.c_uint16)),
+                out[i].ctypes.data_as(f32),
+                d_in, d_hid, d_out,
+            )
+        return torch.from_numpy(out).to(device=x.device, dtype=x.dtype)
 
 
 def sigreg_loss(z: torch.Tensor) -> torch.Tensor:
