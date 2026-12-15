@@ -5,22 +5,22 @@ Experimental XENO components for JEPA-style predictors and world-memory research
 ## Architecture
 
 - **`core/xeno_jepa.h`**: declaration-only placeholder for a future native predictor; it is not a header-only implementation.
-- **`xeno_jepa/__init__.py`**: Drop-in PyTorch `nn.Module` (`XenoJepaPredictor`) packing BF16 weights into XENO v7 / `.xnt` layout and dispatching to the C99/AVX2 shared library or exact Python fallback, plus `sigreg_loss`.
+- **`xeno_jepa/__init__.py`**: PyTorch `nn.Module` (`XenoJepaPredictor`) with a Python packed-BF16 inference path and `sigreg_loss`. It does not call the native C primitive.
 
 ## Implementation status
 
 - **Python predictor:** implemented in `xeno_jepa/__init__.py` and exercised by the Python CI job.
-- **Native C predictor:** not yet implemented. `core/xeno_jepa.h` currently contains only a function declaration; it does not provide the BF16 pack/unpack, predictor forward, or SIGReg functions expected by the former `tests/test_jepa_parity.c`.
-- **Native XPv4 world-memory engine:** implemented in `core/xeno_xpv4_world.h` and covered by the C99/AVX2 ASAN+UBSAN test.
+- **Native C projection primitive:** implemented in `core/xeno_jepa.c`. It computes one row-major FP32 linear projection from a BF16 input vector, with an AVX2 path and scalar fallback. It is not a full two-layer JEPA model, does not implement training, and is not yet wired into the Python module.
+- **Native XPv4 world-memory engine:** implemented in `core/xeno_xpv4_world.h` and covered by the native world-engine CI job.
 
-The CI now tests the native XPv4 engine and Python JEPA predictor separately. No native JEPA C implementation or performance claim is implied.
+The native projection is checked against an independent scalar oracle in `tests/test_jepa_native.c`, in scalar and AVX2 builds, and under ASan/UBSan. No end-to-end JEPA performance claim is made.
 
 ## Current contracts
 
 1. **Python BF16 roundtrip**: `pack_bf16_xeno` and `unpack_bf16_xeno` are intended to preserve BF16 bit patterns; exercise them with the Python tests.
 2. **Python predictor**: the implemented `nn.Module` uses PyTorch linear layers and an optional packed-weight inference path. It does not dispatch to native C today.
 3. **Native XPv4 world memory**: tested separately by the C99/AVX2 world-engine suite.
-4. **Native C JEPA parity and SIGReg**: not yet available; no native-C performance claim is made.
+4. **Native C projection**: one BF16-to-FP32 linear projection is available and oracle-tested. Native SIGReg, full JEPA forward/training, and Python-to-C dispatch are not implemented.
 
 ## Quick Integration (CleanJepa / `eb_jepa`)
 
