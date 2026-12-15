@@ -1,10 +1,10 @@
 # xeno-jepa
 
-Experimental XENO components for JEPA-style predictors and world-memory research. The Python predictor and native XPv4 world-memory engine have different implementation status; **a native C JEPA predictor is not currently implemented**.
+Experimental XENO components for JEPA-style predictors and world-memory research. The repository includes a Python two-layer predictor, a native C BF16 linear-projection primitive, and a separate native XPv4 world-memory engine.
 
 ## Architecture
 
-- **`core/xeno_jepa.h`**: declaration-only placeholder for a future native predictor; it is not a header-only implementation.
+- **`core/xeno_jepa.h` + `core/xeno_jepa.c`**: native BF16-input / FP32-weight linear projection with AVX2 and scalar fallback; this is a projection primitive, not a complete JEPA network.
 - **`xeno_jepa/__init__.py`**: PyTorch `nn.Module` (`XenoJepaPredictor`) with a Python packed-BF16 inference path and `sigreg_loss`. It does not call the native C primitive.
 
 ## Implementation status
@@ -40,4 +40,4 @@ Open [`notebooks/xeno_jepa_t4.ipynb`](notebooks/xeno_jepa_t4.ipynb) in Google Co
 
 ## Build & Test
 
-Run the repository CI locally with the same commands used by the GitHub Actions workflow. The former native JEPA parity test was removed because it exercised APIs that were never implemented. Do not compile `core/xeno_jepa.h` as if it were a working predictor.
+Run the repository CI locally with the same commands used by the GitHub Actions workflow. The native projection test can be built with `cc -std=c99 -O2 -Wall -Wextra -Werror core/xeno_jepa.c tests/test_jepa_native.c -lm -o test_jepa && ./test_jepa`; add `-mavx2` to exercise the vectorized path. The full JEPA network, native SIGReg, and Python-to-C dispatch remain future work.
