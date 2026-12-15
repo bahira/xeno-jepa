@@ -1,15 +1,11 @@
 # xeno-jepa
 
-Bit-exact BF16 XENO backend and zero-materialization C99/AVX2 predictor for **I-JEPA**, **V-JEPA**, **LeJEPA (SIGReg)**, and **LeWorldModel**.
+Experimental XENO components for JEPA-style predictors and world-memory research. The Python predictor and native XPv4 world-memory engine have different implementation status; **a native C JEPA predictor is not currently implemented**.
 
 ## Architecture
 
-- **`core/xeno_jepa.h`**: Header-only C99/AVX2 engine implementing:
-  - Bit-exact BF16 Top-15 exponent packing & register-level unpack (`memcmp == 0` roundtrip).
-  - Zero-materialization fused 2-layer JEPA predictor GEMV (`D_in -> D_hid -> D_out`) with AVX2+FMA and exact scalar fallback.
-  - Deterministic **SIGReg** (Sketched Isotropic Gaussian Regularization) covariance isotropy loss & gradient.
+- **`core/xeno_jepa.h`**: declaration-only placeholder for a future native predictor; it is not a header-only implementation.
 - **`xeno_jepa/__init__.py`**: Drop-in PyTorch `nn.Module` (`XenoJepaPredictor`) packing BF16 weights into XENO v7 / `.xnt` layout and dispatching to the C99/AVX2 shared library or exact Python fallback, plus `sigreg_loss`.
-- **`tests/test_jepa_parity.c`**: C99 parity suite verifying BF16 `memcmp == 0`, predictor GEMV `max_abs_err < 1e-5` vs FP32 oracle, and SIGReg isotropy.
 
 ## Implementation status
 
@@ -19,11 +15,12 @@ Bit-exact BF16 XENO backend and zero-materialization C99/AVX2 predictor for **I-
 
 The CI now tests the native XPv4 engine and Python JEPA predictor separately. No native JEPA C implementation or performance claim is implied.
 
-## Contracts
+## Current contracts
 
-1. **Bit-exact BF16 roundtrip**: Every packed weight tensor decodes bit-for-bit identically (`memcmp == 0`) to the original `uint16_t` BF16 buffer.
-2. **Predictor parity**: Register-level fused GEMV matches the FP32 reference oracle within `max_abs_err < 1e-5`.
-3. **SIGReg isotropy**: Centered unit-covariance embeddings yield loss `~0`, while collapsed/rank-deficient embeddings yield strictly positive loss and non-zero gradients.
+1. **Python BF16 roundtrip**: `pack_bf16_xeno` and `unpack_bf16_xeno` are intended to preserve BF16 bit patterns; exercise them with the Python tests.
+2. **Python predictor**: the implemented `nn.Module` uses PyTorch linear layers and an optional packed-weight inference path. It does not dispatch to native C today.
+3. **Native XPv4 world memory**: tested separately by the C99/AVX2 world-engine suite.
+4. **Native C JEPA parity and SIGReg**: not yet available; no native-C performance claim is made.
 
 ## Quick Integration (CleanJepa / `eb_jepa`)
 
@@ -39,7 +36,4 @@ loss = sigreg_loss(z_tgt)
 
 ## Build & Test
 
-```bash
-cc -O2 -Wall -Wextra -mavx2 -mfma -fsanitize=address,undefined tests/test_jepa_parity.c -lm -o test_jepa_parity
-./test_jepa_parity
-```
+Run the repository CI locally with the same commands used by the GitHub Actions workflow. The former native JEPA parity test was removed because it exercised APIs that were never implemented. Do not compile `core/xeno_jepa.h` as if it were a working predictor.
