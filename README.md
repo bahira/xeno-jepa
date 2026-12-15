@@ -34,6 +34,10 @@ z_tgt = pred(z_ctx)
 loss = sigreg_loss(z_tgt)
 ```
 
+## Google Colab T4
+
+Open [`notebooks/xeno_jepa_t4.ipynb`](notebooks/xeno_jepa_t4.ipynb) in Google Colab and select a T4 GPU. It runs synthetic BF16 roundtrip, Python predictor smoke checks, SIGReg finiteness, and scalar/AVX2 native projection parity. It does not claim trained-model quality or a CUDA-native JEPA kernel.
+
 ## Build & Test
 
 Run the repository CI locally with the same commands used by the GitHub Actions workflow. The former native JEPA parity test was removed because it exercised APIs that were never implemented. Do not compile `core/xeno_jepa.h` as if it were a working predictor.
