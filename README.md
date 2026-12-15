@@ -11,6 +11,14 @@ Bit-exact BF16 XENO backend and zero-materialization C99/AVX2 predictor for **I-
 - **`xeno_jepa/__init__.py`**: Drop-in PyTorch `nn.Module` (`XenoJepaPredictor`) packing BF16 weights into XENO v7 / `.xnt` layout and dispatching to the C99/AVX2 shared library or exact Python fallback, plus `sigreg_loss`.
 - **`tests/test_jepa_parity.c`**: C99 parity suite verifying BF16 `memcmp == 0`, predictor GEMV `max_abs_err < 1e-5` vs FP32 oracle, and SIGReg isotropy.
 
+## Implementation status
+
+- **Python predictor:** implemented in `xeno_jepa/__init__.py` and exercised by the Python CI job.
+- **Native C predictor:** not yet implemented. `core/xeno_jepa.h` currently contains only a function declaration; it does not provide the BF16 pack/unpack, predictor forward, or SIGReg functions expected by the former `tests/test_jepa_parity.c`.
+- **Native XPv4 world-memory engine:** implemented in `core/xeno_xpv4_world.h` and covered by the C99/AVX2 ASAN+UBSAN test.
+
+The CI now tests the native XPv4 engine and Python JEPA predictor separately. No native JEPA C implementation or performance claim is implied.
+
 ## Contracts
 
 1. **Bit-exact BF16 roundtrip**: Every packed weight tensor decodes bit-for-bit identically (`memcmp == 0`) to the original `uint16_t` BF16 buffer.
