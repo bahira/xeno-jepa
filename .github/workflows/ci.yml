@@ -7,13 +7,30 @@ on:
     branches: [main]
 
 jobs:
-  c99-avx2-parity:
+  native-c:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Build & run C99/AVX2 parity + XPv4 world tests with ASAN+UBSAN
+      - name: Build scalar fallback and run oracle
         run: |
-          cc -O2 -Wall -Wextra -mavx2 -mfma -fsanitize=address,undefined tests/test_xpv4_world.c -lm -o test_xpv4_world
+          cc -std=c99 -O2 -Wall -Wextra -Werror core/xeno_jepa.c tests/test_jepa_native.c -lm -o test_jepa_scalar
+          ./test_jepa_scalar
+      - name: Build AVX2 and run oracle
+        run: |
+          cc -std=c99 -O2 -Wall -Wextra -Werror -mavx2 core/xeno_jepa.c tests/test_jepa_native.c -lm -o test_jepa_avx2
+          ./test_jepa_avx2
+      - name: Sanitizers
+        run: |
+          cc -std=c99 -O1 -g -Wall -Wextra -Werror -mavx2 -fsanitize=address,undefined -fno-omit-frame-pointer core/xeno_jepa.c tests/test_jepa_native.c -lm -o test_jepa_san
+          ./test_jepa_san
+
+  world-engine:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build & run native XPv4 world tests
+        run: |
+          cc -std=c99 -O2 -Wall -Wextra -mavx2 -mfma -fsanitize=address,undefined tests/test_xpv4_world.c -lm -o test_xpv4_world
           ./test_xpv4_world
 
   python-parity:
