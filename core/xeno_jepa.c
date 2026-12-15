@@ -1,6 +1,7 @@
 #include "xeno_jepa.h"
 #include <math.h>
 #include <stddef.h>
+#include <stdlib.h>
 
 #if defined(__AVX2__)
 #include <immintrin.h>
