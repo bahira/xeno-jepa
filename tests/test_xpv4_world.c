@@ -17,34 +17,73 @@ static float rand_f32(uint32_t *state) {
     return ((float)(xorshift32(state) & 0xFFFFu) / 32768.0f) - 1.0f;
 }
 
-int main(void) {
+/* Distribution kinds: each fills one key vector from the shared RNG. */
+enum { DIST_CLUSTERED, DIST_UNIFORM, DIST_HEAVY_TAIL, DIST_SPARSE, DIST_LOW_RANK, DIST_COUNT };
+
+static void gen_key(int kind, uint32_t *rng, const float *centroids, size_t n_clusters,
+                    size_t i, float *key) {
+    switch (kind) {
+    case DIST_CLUSTERED: {
+        /* Contiguous cluster blocks: pruning collapses (7%) when neighbours
+         * in a chunk come from different clusters, so locality is part of the
+         * data contract, not an implementation detail. */
+        size_t c = i / 256u;
+        for (size_t d = 0; d < XENO_XPV4_DIM; ++d)
+            key[d] = centroids[c * XENO_XPV4_DIM + d] + rand_f32(rng) * 0.04f;
+        break;
+    }
+    case DIST_UNIFORM:
+        for (size_t d = 0; d < XENO_XPV4_DIM; ++d) key[d] = rand_f32(rng);
+        break;
+    case DIST_HEAVY_TAIL:
+        for (size_t d = 0; d < XENO_XPV4_DIM; ++d) {
+            float u = 0.5f + 0.5f * rand_f32(rng);          /* (0,1) */
+            float t = tanf(3.14159265358979f * (u - 0.5f)); /* Cauchy-like */
+            if (t > 20.0f) t = 20.0f;
+            if (t < -20.0f) t = -20.0f;
+            key[d] = t;
+        }
+        break;
+    case DIST_SPARSE:
+        for (size_t d = 0; d < XENO_XPV4_DIM; ++d) key[d] = 0.0f;
+        for (int k = 0; k < 8; ++k) {
+            size_t d = (size_t)(xorshift32(rng) % XENO_XPV4_DIM);
+            key[d] = rand_f32(rng);
+        }
+        break;
+    case DIST_LOW_RANK: {
+        size_t c = (i / 256u) % n_clusters;
+        for (size_t d = 0; d < XENO_XPV4_DIM; ++d) {
+            float v = 0.0f;
+            for (int k = 0; k < 4; ++k)
+                v += centroids[(c * 4u + (size_t)k) * XENO_XPV4_DIM + d];
+            key[d] = v + rand_f32(rng) * 0.01f;
+        }
+        break;
+    }
+    }
+}
+
+static int run_case(int kind, const char *name, uint32_t seed, double min_prune) {
     const size_t N = 65536;
     const size_t N_CLUSTERS = 256;
     const size_t N_QUERIES = 32;
     const float BETA = 8.0f;
-    uint32_t rng = 0xCAFEBABEu;
+    uint32_t rng = seed;
 
-    float *centroids = (float *)malloc(N_CLUSTERS * XENO_XPV4_DIM * sizeof(float));
+    float *centroids = (float *)malloc(N_CLUSTERS * 4u * XENO_XPV4_DIM * sizeof(float));
     float *keys = (float *)malloc(N * XENO_XPV4_DIM * sizeof(float));
     float *values = (float *)malloc(N * sizeof(float));
     if (!centroids || !keys || !values) return 1;
-
-    for (size_t c = 0; c < N_CLUSTERS; ++c) {
-        for (size_t d = 0; d < XENO_XPV4_DIM; ++d) {
-            centroids[c * XENO_XPV4_DIM + d] = rand_f32(&rng) * 1.5f;
-        }
-    }
+    for (size_t i = 0; i < N_CLUSTERS * 4u * XENO_XPV4_DIM; ++i) centroids[i] = rand_f32(&rng) * 1.5f;
     for (size_t i = 0; i < N; ++i) {
-        size_t c = i / 256;
-        for (size_t d = 0; d < XENO_XPV4_DIM; ++d) {
-            keys[i * XENO_XPV4_DIM + d] = centroids[c * XENO_XPV4_DIM + d] + rand_f32(&rng) * 0.04f;
-        }
+        gen_key(kind, &rng, centroids, N_CLUSTERS, i, keys + i * XENO_XPV4_DIM);
         values[i] = rand_f32(&rng);
     }
 
     xeno_xpv4_index_t idx;
     if (xeno_xpv4_init(&idx, keys, values, NULL, N) != 0) {
-        fprintf(stderr, "FAIL: xeno_xpv4_init failed\n");
+        fprintf(stderr, "FAIL[%s]: xeno_xpv4_init failed\n", name);
         return 2;
     }
 
@@ -56,10 +95,8 @@ int main(void) {
 
     for (size_t qi = 0; qi < N_QUERIES; ++qi) {
         float q[XENO_XPV4_DIM];
-        size_t target_c = (qi * 7u) % N_CLUSTERS;
-        for (size_t d = 0; d < XENO_XPV4_DIM; ++d) {
-            q[d] = centroids[target_c * XENO_XPV4_DIM + d] + rand_f32(&rng) * 0.02f;
-        }
+        gen_key(kind, &rng, centroids, N_CLUSTERS, qi * 7u, q);
+        for (size_t d = 0; d < XENO_XPV4_DIM; ++d) q[d] += rand_f32(&rng) * 0.02f;
 
         int16_t q_i16[XENO_XPV4_DIM];
         float sq = 1.0f, qn = 0.0f;
@@ -105,18 +142,38 @@ int main(void) {
     }
 
     double prune_pct = 100.0 * (double)total_pruned / (double)total_chunks;
-    printf("O1 Argmax exact: %zu/%zu\n", argmax_matches, N_QUERIES);
-    printf("O2 Gibbs max_abs_err: %g\n", max_gibbs_err);
-    printf("Bound violations: %zu\n", bound_violations);
-    printf("Chunk pruning: %.2f%%\n", prune_pct);
+    printf("[%-11s] O1 argmax %zu/%zu | O2 gibbs err %g | bounds viol %zu | pruning %.2f%%\n",
+           name, argmax_matches, N_QUERIES, max_gibbs_err, bound_violations, prune_pct);
 
     xeno_xpv4_free(&idx);
-    free(centroids); free(keys); free(values);
+    free(centroids);
+    free(keys);
+    free(values);
 
     if (argmax_matches != N_QUERIES) return 3;
     if (bound_violations != 0) return 4;
     if (max_gibbs_err >= 1e-5) return 5;
-    if (prune_pct <= 90.0) return 6;
-    printf("PASS: XPv4 D=128 world model exact rollout tests\n");
+    if (prune_pct < min_prune) return 6;
     return 0;
+}
+
+int main(void) {
+    /* Exactness and valid bounds are required everywhere; a pruning floor only
+     * where the data has structure for the box bounds to exploit. Uniform noise
+     * prunes 0%: honest, and the reason XPv4 targets clustered latents. */
+    static const char *names[DIST_COUNT] = {
+        "clustered", "uniform", "heavy-tail", "sparse", "low-rank",
+    };
+    static const double min_prune[DIST_COUNT] = {90.0, 0.0, 0.0, 0.0, 90.0};
+    int rc = 0;
+    for (int kind = 0; kind < DIST_COUNT; ++kind) {
+        int r = run_case(kind, names[kind], 0xCAFEBABEu + (uint32_t)kind * 7919u, min_prune[kind]);
+        if (r != 0) {
+            fprintf(stderr, "FAIL[%s]: exit %d\n", names[kind], r);
+            rc = r;
+            break;
+        }
+    }
+    if (rc == 0) printf("PASS: XPv4 D=128 world model exact rollout on %d distributions\n", DIST_COUNT);
+    return rc;
 }
