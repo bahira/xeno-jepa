@@ -3,13 +3,12 @@
 from __future__ import annotations
 
 import ctypes
-import os
-import subprocess
-import tempfile
 from pathlib import Path
 from typing import Optional, Tuple
 
 import numpy as np
+
+from ._native import build_shared, warn_once
 
 XPV4_DIM = 128
 XPV4_CHUNK_SIZE = 16
@@ -30,10 +29,8 @@ def _load_xpv4_lib() -> Optional[ctypes.CDLL]:
     header = Path(__file__).resolve().parent.parent / 'core' / 'xeno_xpv4_world.h'
     if not header.exists():
         return None
-    so_path = Path(tempfile.gettempdir()) / 'libxeno_xpv4_world.so'
-    if not so_path.exists():
-        c_src = f'''
-#include "{header}"
+    c_src = f'''
+#include "{header.as_posix()}"
 void* xeno_py_create(const float* keys, const float* values, const uint32_t* next_idx, size_t n) {{
     xeno_xpv4_index_t* idx = (xeno_xpv4_index_t*)malloc(sizeof(xeno_xpv4_index_t));
     if (!idx) return NULL;
@@ -52,19 +49,12 @@ float xeno_py_gibbs(void* p, const float* q, float beta, xeno_xpv4_stats_t* st) 
     return xeno_xpv4_search_gibbs((const xeno_xpv4_index_t*)p, q, beta, st);
 }}
 '''
-        c_file = Path(tempfile.gettempdir()) / 'xeno_xpv4_world_wrap.c'
-        c_file.write_text(c_src)
-        try:
-            subprocess.run(
-                ['cc', '-O2', '-shared', '-fPIC', '-mavx2', '-mfma', str(c_file), '-lm', '-o', str(so_path)],
-                check=True,
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
-            )
-        except Exception:
-            return None
+    lib_path = build_shared('xeno_xpv4_world', [], wrapper_c=c_src, depends=(header,))
+    if lib_path is None:
+        warn_once('xeno_jepa.world_model: native XPv4 engine unavailable, using NumPy fallback')
+        return None
     try:
-        lib = ctypes.CDLL(str(so_path))
+        lib = ctypes.CDLL(str(lib_path))
         lib.xeno_py_create.argtypes = [
             ctypes.POINTER(ctypes.c_float),
             ctypes.POINTER(ctypes.c_float),

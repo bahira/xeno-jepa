@@ -69,3 +69,32 @@ jobs:
           assert traj.shape == (5, 128) and len(ev) == 4
           print("PASS: Python xeno_jepa + XenoWorldMemory parity")
           '
+      - name: Run native dispatch, codec and world-memory checks
+        run: python tests/test_native_dispatch.py
+
+  windows-native:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: MINGW64
+          install: mingw-w64-x86_64-gcc
+      - name: Put MinGW gcc on PATH
+        run: echo "C:\msys64\mingw64\bin" | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install NumPy & PyTorch CPU
+        run: pip install --no-cache-dir numpy torch --index-url https://download.pytorch.org/whl/cpu
+      - name: Build and run native C tests (MinGW)
+        run: |
+          New-Item -ItemType Directory -Force build | Out-Null
+          gcc -std=c99 -O2 -Wall -Wextra -Werror core/xeno_jepa.c tests/test_jepa_native.c -lm -o build/test_jepa_scalar.exe
+          ./build/test_jepa_scalar.exe
+          gcc -std=c99 -O2 -Wall -Wextra -Werror -mavx2 core/xeno_jepa.c tests/test_jepa_native.c -lm -o build/test_jepa_avx2.exe
+          ./build/test_jepa_avx2.exe
+          gcc -std=c99 -O2 -Wall -Wextra -mavx2 -mfma tests/test_xpv4_world.c -lm -o build/test_xpv4_world.exe
+          ./build/test_xpv4_world.exe
+      - name: Run Python native dispatch checks
+        run: python tests/test_native_dispatch.py
