@@ -1,0 +1,20 @@
+name: Procrustes O(128) + XPv4 Invariance CI
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'tools/procrustes_xpv4_invariance.py'
+      - '.github/workflows/procrustes_invariance_ci.yml'
+
+jobs:
+  procrustes-invariance:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Run Procrustes O(128) + XPv4 Invariance Self-Test
+        run: python3 tools/procrustes_xpv4_invariance.py --self-test
