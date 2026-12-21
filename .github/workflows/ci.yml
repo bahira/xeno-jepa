@@ -73,6 +73,8 @@ jobs:
           '
       - name: Run native dispatch, codec and world-memory checks
         run: python tests/test_native_dispatch.py
+      - name: Run S4 Lie SO(3) transport & S5 certified rollout checks
+        run: python tests/test_lie_and_rollout.py
 
   windows-native:
     runs-on: windows-latest
