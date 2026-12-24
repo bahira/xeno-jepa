@@ -148,7 +148,7 @@ __global__ void k_jepa_mppi(int n_traj, float elite_ub, int enable_prune,
         float nrm = sqrtf(vx * vx + vy * vy + vz * vz);
         float drift = warp16_max(fabsf(nrm - 1.0f), mask16);
         if (b == 0) {
-            out_cost[traj_id] = cost;
+            out_cost[traj_id] = pruned ? 1e30f : cost;
             out_max_ndrift[traj_id] = drift;
             atomicAdd(&s_blk_done, done);
             if (pruned) atomicAdd(&s_blk_pruned, pruned);
