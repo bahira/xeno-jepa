@@ -98,3 +98,13 @@ Live Observatory Page: **[bahira.github.io/xeno-jepa](https://bahira.github.io/x
 | **[`bahira/xeno-jepa`](https://github.com/bahira/xeno-jepa)** | BF16 JEPA + `S4` block-SO(3) Lie transport + `S5` certified rollouts | **[bahira.github.io/xeno-jepa](https://bahira.github.io/xeno-jepa/)** |
 | **[`bahira/xeno-video`](https://github.com/bahira/xeno-video)** | Lossless screen-capture codec + `S6` CRC32C GF(2) tile self-healing | **[bahira.github.io/xeno-video](https://bahira.github.io/xeno-video/)** |
 | **[`bahira/xeno-db`](https://github.com/bahira/xeno-db)** | Compressed columnar OLAP + `S7` certified exact `TOP-K` + `S8 PLATO-DB` + CRC32C | **[bahira.github.io/xeno-db](https://bahira.github.io/xeno-db/)** |
+
+## DGX Spark CUDA (`S4+S5` 100K-Trajectory Block-`SO(3)` MPPI on `GB10 sm_121`)
+
+Zero-dependency CUDA C++17 Rodrigues Lie-transport rollout planner (`cuda/jepa_mppi_cuda.cu`, `100K × H50`, `16` blocks, `S5` certified early pruning, verifying exact optimum & `norm_drift < 1e-4`):
+
+```bash
+git pull && bash cuda/dgx_spark_bench.sh
+```
+
+CI compiles with real `nvcc` (`nvidia/cuda:12.4.0-devel-ubuntu22.04`) across `sm_80`, `sm_90`, and PTX `compute_90` (`.github/workflows/cuda-compile.yml`).
