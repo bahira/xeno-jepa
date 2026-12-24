@@ -84,19 +84,19 @@ __device__ static inline float so3_geodesic_lb(float vy, int rem) {
     return lb > 0.0f ? lb : 0.0f;
 }
 
-__device__ static inline float warp16_sum(float v) {
-    v += __shfl_xor_sync(0xFFFFFFFFu, v, 8);
-    v += __shfl_xor_sync(0xFFFFFFFFu, v, 4);
-    v += __shfl_xor_sync(0xFFFFFFFFu, v, 2);
-    v += __shfl_xor_sync(0xFFFFFFFFu, v, 1);
+__device__ static inline float warp16_sum(float v, unsigned mask16) {
+    v += __shfl_xor_sync(mask16, v, 8);
+    v += __shfl_xor_sync(mask16, v, 4);
+    v += __shfl_xor_sync(mask16, v, 2);
+    v += __shfl_xor_sync(mask16, v, 1);
     return v;
 }
 
-__device__ static inline float warp16_max(float v) {
-    v = fmaxf(v, __shfl_xor_sync(0xFFFFFFFFu, v, 8));
-    v = fmaxf(v, __shfl_xor_sync(0xFFFFFFFFu, v, 4));
-    v = fmaxf(v, __shfl_xor_sync(0xFFFFFFFFu, v, 2));
-    v = fmaxf(v, __shfl_xor_sync(0xFFFFFFFFu, v, 1));
+__device__ static inline float warp16_max(float v, unsigned mask16) {
+    v = fmaxf(v, __shfl_xor_sync(mask16, v, 8));
+    v = fmaxf(v, __shfl_xor_sync(mask16, v, 4));
+    v = fmaxf(v, __shfl_xor_sync(mask16, v, 2));
+    v = fmaxf(v, __shfl_xor_sync(mask16, v, 1));
     return v;
 }
 
@@ -116,6 +116,7 @@ __global__ void k_jepa_mppi(int n_traj, float elite_ub, int enable_prune,
     int tid = blockIdx.x * blockDim.x + threadIdx.x;
     int traj_id = tid >> 4;
     int b = threadIdx.x & 15;
+    unsigned mask16 = ((threadIdx.x & 16) == 0) ? 0x0000FFFFu : 0xFFFF0000u;
     int active = (traj_id < n_traj);
 
     uint64_t rng = 0x1E9A2026ULL
@@ -129,7 +130,7 @@ __global__ void k_jepa_mppi(int n_traj, float elite_ub, int enable_prune,
         for (int t = 0; t < HORIZON; ++t) {
             if (enable_prune && t >= 20) {
                 float lb_b = so3_geodesic_lb(vy, HORIZON - t);
-                float lb = warp16_sum(lb_b);
+                float lb = warp16_sum(lb_b, mask16);
                 if (cost + lb > elite_ub) {
                     pruned = (unsigned long long)(HORIZON - t);
                     break;
@@ -141,11 +142,11 @@ __global__ void k_jepa_mppi(int n_traj, float elite_ub, int enable_prune,
             so3_step(&vx, &vy, &vz, wx, wy, wz);
             float dy = 1.0f - vy;
             float sc_b = vx * vx + dy * dy + vz * vz;
-            cost += warp16_sum(sc_b);
+            cost += warp16_sum(sc_b, mask16);
             done++;
         }
         float nrm = sqrtf(vx * vx + vy * vy + vz * vz);
-        float drift = warp16_max(fabsf(nrm - 1.0f));
+        float drift = warp16_max(fabsf(nrm - 1.0f), mask16);
         if (b == 0) {
             out_cost[traj_id] = cost;
             out_max_ndrift[traj_id] = drift;
