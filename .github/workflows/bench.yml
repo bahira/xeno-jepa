@@ -1,0 +1,30 @@
+name: bench
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  bench:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install NumPy & pytest
+        run: python -m pip install --no-cache-dir numpy pytest
+      - name: Run synergy equivariance tests
+        run: pytest -q tests/test_synergy_equivariance.py
+      - name: Run CI benchmarks (S4 × S5 × Native C/XPv4)
+        run: |
+          python tools/bench_ci.py --out xeno-jepa-bench.json --markdown bench-summary.md
+          cat bench-summary.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: xeno-jepa-bench
+          path: xeno-jepa-bench.json
